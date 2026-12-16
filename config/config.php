@@ -8,7 +8,7 @@ require_once(__DIR__ . '/../functions/session.php');
 require_once(__DIR__ . '/../functions/csrf.php');
 require_once(__DIR__ . '/../functions/secure-url.php');
 
-define('BASE_URL','http://localhost/blitz');
+define('BASE_URL','http://localhost/cxcore');
 
 
 //Require Composer Autoload
