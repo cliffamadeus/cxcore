@@ -259,6 +259,7 @@ if ($section === 'reset_requests' && $action === 'dismiss') {
 
 <nav>
     <a href="index.php">Dashboard</a> |   
+    <a href="user-profiles.php">User Profiles</a>|
 </nav>
 
 <hr>
