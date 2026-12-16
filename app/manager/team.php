@@ -133,7 +133,7 @@ if ($action === 'invite' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 
-    <form method="POST" action="../../../auth/signout.php">
+    <form method="POST" action="../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -141,7 +141,7 @@ if ($action === 'invite' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <h1>My Team</h1>
 
     <nav>
-        <a href="index.php">Back to Manager Dashboard</a> |
+        <a href="index.php">Manager Panel</a> |
     </nav>
 
     <hr>
