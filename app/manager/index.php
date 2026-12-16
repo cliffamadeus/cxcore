@@ -14,7 +14,7 @@ requireRole('manager');
 </head>
 <body>
 
-    <form method="POST" action="../../../auth/signout.php">
+    <form method="POST" action="../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -22,6 +22,7 @@ requireRole('manager');
     <h1>Manager Panel</h1>
 
     <nav>
+        <a href="projects.php">Projects</a>
         <a href="team.php">My Team</a>
     </nav>
 

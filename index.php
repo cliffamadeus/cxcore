@@ -4,7 +4,7 @@ require_once 'config/config.php';
 if (isset($_SESSION['user_id'])) {
     // If already logged in, route them to the correct dashboard
     if (hasProfile($pdo, $_SESSION['user_id'], 'contractor')) {
-        header('Location: ' . BASE_URL . '/root/contractor/index.php');
+        header('Location: ' . BASE_URL . '/contractor/index.php');
     } else {
         header('Location: ' . BASE_URL . '/app/' . $_SESSION['user_role'] . '/index.php');
     }
@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             
             // Check if the user is an contractor
             if (hasProfile($pdo, $_SESSION['user_id'], 'contractor')) {
-                header('Location: ' . BASE_URL . '/root/contractor/');
+                header('Location: ' . BASE_URL . '/contractor/');
             } else {
                 header('Location: ' . BASE_URL . '/app/' . $_SESSION['user_role'] . '/index.php');
             }

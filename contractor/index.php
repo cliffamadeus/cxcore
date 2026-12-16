@@ -1,6 +1,8 @@
 <?php
+ini_set('display_errors', '1');
+error_reporting(E_ALL);
 
-require 'config/config.php';
+require '../config/config.php';
 
 requireRole('user');
 
@@ -9,73 +11,56 @@ requireCsrfToken();
 $section = $_GET['section'] ?? 'dashboard';
 $action  = $_GET['action'] ?? '';
 
-//-----------------------------------------------------------
-// Password Reset Request
-//-----------------------------------------------------------
+if ($action === 'request_reset' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
-if ($action === 'request_reset') {
+    $userId = $_SESSION['user_id'] ?? null;
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if ($userId) {
 
-        $userId = $_SESSION['user_id'] ?? null;
+        $stmt = $pdo->prepare("
+            SELECT reset_request_id
+            FROM password_reset_requests
+            WHERE user_id = ?
+              AND reset_request_status = 'pending'
+            LIMIT 1
+        ");
+        $stmt->execute([$userId]);
 
-        if ($userId) {
+        if ($stmt->fetch()) {
 
-            // Check if user already has a pending request
+            $_SESSION['alert'] =
+                'You already have a pending password reset request. '
+                . 'Please wait for an administrator to handle it.';
+
+        } else {
+
             $stmt = $pdo->prepare("
-                SELECT reset_request_id
-                FROM password_reset_requests
-                WHERE user_id = ?
-                    AND reset_request_status = 'pending'
-                LIMIT 1
+                INSERT INTO password_reset_requests (user_id, reset_request_status)
+                VALUES (?, 'pending')
             ");
-
             $stmt->execute([$userId]);
 
-            if ($stmt->fetch()) {
+            logActivity(
+                $pdo,
+                $userId,
+                $_SESSION['user_email'] ?? null,
+                'request-password-reset',
+                'success'
+            );
 
-                $_SESSION['alert'] =
-                    'You already have a pending password reset request. '
-                    . 'Please wait for an administrator to handle it.';
-
-            } else {
-
-                // Insert workflow row
-                $stmt = $pdo->prepare("
-                    INSERT INTO password_reset_requests (
-                        user_id,
-                        reset_request_status
-                    )
-                    VALUES (?, 'pending')
-                ");
-
-                $stmt->execute([$userId]);
-
-                // Audit trail
-                logActivity(
-                    $pdo,
-                    $userId,
-                    $_SESSION['user_email'] ?? null,
-                    'request-password-reset',
-                    'success'
-                );
-
-                $_SESSION['alert'] =
-                    'Your password reset request has been submitted. '
-                    . 'Please wait for an administrator to reset your password.';
-            }
+            $_SESSION['alert'] =
+                'Your password reset request has been submitted. '
+                . 'Please wait for an administrator to reset your password.';
         }
-
-        header("Location: index.php?section=reset");
-        exit;
     }
+
+    header("Location: index.php?section=reset");
+    exit;
 }
 
-//-----------------------------------------------------------
-// Fetch user's own reset request history
-//-----------------------------------------------------------
-
 $myResetRequests = [];
+
+$myProjects = [];
 
 if (isset($_SESSION['user_id'])) {
 
@@ -90,10 +75,29 @@ if (isset($_SESSION['user_id'])) {
         ORDER BY reset_request_id DESC
         LIMIT 10
     ");
-
     $stmt->execute([$_SESSION['user_id']]);
-
     $myResetRequests = $stmt->fetchAll();
+
+    $stmt = $pdo->prepare("
+        SELECT
+            projects.project_id,
+            projects.project_name,
+            projects.project_description,
+            projects.project_status,
+            profiles.profile_key,
+            profiles.profile_label,
+            user_profiles.assigned_at
+        FROM user_profiles
+        JOIN projects
+            ON projects.project_id = user_profiles.project_id
+        JOIN profiles
+            ON profiles.profile_id = user_profiles.profile_id
+        WHERE user_profiles.user_id = ?
+          AND user_profiles.assignment_status = 'active'
+        ORDER BY projects.project_name ASC, profiles.profile_label ASC
+    ");
+    $stmt->execute([$_SESSION['user_id']]);
+    $myProjects = $stmt->fetchAll();
 }
 
 ?>
@@ -102,11 +106,11 @@ if (isset($_SESSION['user_id'])) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Owner</title>
+    <title>Contractor</title>
 </head>
 <body>
 
-    <form method="POST" action="../../auth/signout.php">
+    <form method="POST" action="../../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -131,7 +135,6 @@ if (isset($_SESSION['user_id'])) {
         </p>
 
         <?php
-        // Determine if there's a pending request
         $hasPending = false;
         foreach ($myResetRequests as $r) {
             if ($r['reset_request_status'] === 'pending') {
@@ -210,6 +213,43 @@ if (isset($_SESSION['user_id'])) {
             You are signed in as
             <strong><?= htmlspecialchars($_SESSION['user_email'] ?? '') ?></strong>.
         </p>
+
+        <h3>Assigned Projects</h3>
+
+        <?php if (empty($myProjects)): ?>
+
+            <p>You are not currently assigned to any project.</p>
+
+        <?php else: ?>
+
+            <table border="1" cellpadding="8">
+                <thead>
+                    <tr>
+                        <th>Project</th>
+                        <th>Description</th>
+                        <th>Status</th>
+                        <th>Role</th>
+                        <th>Assigned At</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($myProjects as $p): ?>
+                        <tr>
+                            <td><?= htmlspecialchars($p['project_name']) ?></td>
+                            <td><?= htmlspecialchars($p['project_description'] ?? '—') ?></td>
+                            <td><?= htmlspecialchars($p['project_status']) ?></td>
+                            <td>
+                                <code><?= htmlspecialchars($p['profile_key']) ?></code>
+                                &mdash;
+                                <?= htmlspecialchars($p['profile_label']) ?>
+                            </td>
+                            <td><?= htmlspecialchars($p['assigned_at']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+
+        <?php endif; ?>
 
         <p>
             Need a new password?
