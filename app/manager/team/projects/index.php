@@ -3,7 +3,7 @@
 ini_set('display_errors', '1');
 error_reporting(E_ALL);
 
-require '../../config/config.php';
+require '../../../../config/config.php';
 
 requireRole('manager');
 
@@ -175,7 +175,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 
-    <form method="POST" action="../../../auth/signout.php">
+    <form method="POST" action="../../../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -183,7 +183,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <h1>Projects</h1>
 
     <nav>
-        <a href="index.php">Manager Panel</a>
+        <a href="../index.php">My Team</a> |
     </nav>
 
     <hr>
