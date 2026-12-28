@@ -1,6 +1,6 @@
 <?php
 
-require '../../../config/config.php';
+require '../../config/config.php';
 
 requireRole('manager');
 
@@ -94,7 +94,6 @@ if ($action === 'edit_profile' && $member && $_SERVER['REQUEST_METHOD'] === 'POS
 
         $pdo->beginTransaction();
 
-        // Fetch current global (project_id IS NULL) active assignments
         $stmt = $pdo->prepare("
             SELECT user_profile_id, profile_id
             FROM user_profiles
@@ -154,6 +153,111 @@ if ($action === 'edit_profile' && $member && $_SERVER['REQUEST_METHOD'] === 'POS
         logActivity($pdo, $_SESSION['user_id'], $_SESSION['user_email'] ?? null, 'edit-member-profile', 'failed');
 
         $_SESSION['alert'] = 'Could not update member profiles.';
+    }
+
+    header("Location: team-member-view.php?user_id=" . $userId);
+    exit;
+}
+
+if ($action === 'edit_systems' && $member && $_SERVER['REQUEST_METHOD'] === 'POST') {
+
+    $assignmentId = (int) ($_POST['user_profile_id'] ?? 0);
+    $systemIds    = array_map('intval', $_POST['system_ids'] ?? []);
+    $systemIds    = array_values(array_unique(array_filter($systemIds)));
+
+    // Ensure the assignment belongs to this user and is active, and has a project
+    $stmt = $pdo->prepare("
+        SELECT project_id
+        FROM user_profiles
+        WHERE user_profile_id = ?
+          AND user_id = ?
+          AND assignment_status = 'active'
+        LIMIT 1
+    ");
+    $stmt->execute([$assignmentId, $userId]);
+    $assignmentProjectId = $stmt->fetchColumn();
+
+    if ($assignmentProjectId === false) {
+
+        $_SESSION['alert'] = 'Assignment not found.';
+
+    } elseif ($assignmentProjectId === null) {
+
+        $_SESSION['alert'] = 'Systems can only be assigned to project-scoped profiles.';
+
+    } else {
+
+        $validSystemIds = [];
+
+        if (!empty($systemIds)) {
+
+            $placeholders = implode(',', array_fill(0, count($systemIds), '?'));
+
+            $stmt = $pdo->prepare("
+                SELECT system_id
+                FROM project_systems
+                WHERE project_id = ?
+                  AND system_is_active = 1
+                  AND system_id IN ($placeholders)
+            ");
+            $stmt->execute(array_merge([$assignmentProjectId], $systemIds));
+
+            $validSystemIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        }
+
+        try {
+
+            $pdo->beginTransaction();
+
+            $stmt = $pdo->prepare("
+                SELECT system_id
+                FROM team_member_systems
+                WHERE user_profile_id = ?
+            ");
+            $stmt->execute([$assignmentId]);
+            $currentSystemIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+            $toRemove = array_diff($currentSystemIds, $validSystemIds);
+            $toAdd    = array_diff($validSystemIds, $currentSystemIds);
+
+            if (!empty($toRemove)) {
+
+                $placeholders = implode(',', array_fill(0, count($toRemove), '?'));
+
+                $stmt = $pdo->prepare("
+                    DELETE FROM team_member_systems
+                    WHERE user_profile_id = ?
+                      AND system_id IN ($placeholders)
+                ");
+                $stmt->execute(array_merge([$assignmentId], array_values($toRemove)));
+            }
+
+            if (!empty($toAdd)) {
+
+                $stmt = $pdo->prepare("
+                    INSERT IGNORE INTO team_member_systems (user_profile_id, system_id, assigned_by)
+                    VALUES (?, ?, ?)
+                ");
+
+                foreach ($toAdd as $systemId) {
+                    $stmt->execute([$assignmentId, $systemId, $_SESSION['user_id']]);
+                }
+            }
+
+            $pdo->commit();
+
+            logActivity($pdo, $_SESSION['user_id'], $_SESSION['user_email'] ?? null, 'edit-member-systems', 'success');
+
+            $_SESSION['alert'] = 'Member systems updated.';
+
+        } catch (Exception $e) {
+
+            $pdo->rollBack();
+
+            logActivity($pdo, $_SESSION['user_id'], $_SESSION['user_email'] ?? null, 'edit-member-systems', 'failed');
+
+            $_SESSION['alert'] = 'Could not update member systems.';
+        }
     }
 
     header("Location: team-member-view.php?user_id=" . $userId);
@@ -223,6 +327,50 @@ if ($member) {
     $revokedAssignments = $stmt->fetchAll();
 }
 
+$systemsByAssignment = [];
+$systemsByProject = [];
+
+if ($member) {
+
+    foreach ($assignments as $a) {
+
+        if ($a['project_id'] !== null) {
+
+            $pid = (int) $a['project_id'];
+
+            if (!isset($systemsByProject[$pid])) {
+
+                $stmt = $pdo->prepare("
+                    SELECT system_id, system_key, system_label
+                    FROM project_systems
+                    WHERE project_id = ?
+                      AND system_is_active = 1
+                    ORDER BY system_label ASC
+                ");
+                $stmt->execute([$pid]);
+
+                $systemsByProject[$pid] = $stmt->fetchAll();
+            }
+        }
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT
+            team_member_systems.user_profile_id,
+            team_member_systems.system_id
+        FROM team_member_systems
+        JOIN user_profiles
+            ON user_profiles.user_profile_id = team_member_systems.user_profile_id
+        WHERE user_profiles.user_id = ?
+          AND user_profiles.assignment_status = 'active'
+    ");
+    $stmt->execute([$userId]);
+
+    foreach ($stmt->fetchAll() as $row) {
+        $systemsByAssignment[(int) $row['user_profile_id']][] = (int) $row['system_id'];
+    }
+}
+
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -241,7 +389,9 @@ if ($member) {
     <h1>Team Member</h1>
 
     <nav>
-        <a href="index.php">My Team</a> |
+        <a href="team.php">My Team</a> |
+        <a href="projects.php">Projects</a> |
+        <a href="../admin/user-profiles.php">Profiles</a>
     </nav>
 
     <hr>
@@ -354,11 +504,19 @@ if ($member) {
                         <th>Profile</th>
                         <th>Assigned</th>
                         <th>Assigned By</th>
+                        <th>Systems</th>
                         <th>Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($assignments as $a): ?>
+                        <?php
+                        $assignmentId = (int) $a['user_profile_id'];
+                        $assignedSystemIds = $systemsByAssignment[$assignmentId] ?? [];
+                        $projectSystems = $a['project_id'] !== null
+                            ? ($systemsByProject[(int) $a['project_id']] ?? [])
+                            : [];
+                        ?>
                         <tr>
                             <td>
                                 <?php if ($a['project_id']): ?>
@@ -376,7 +534,58 @@ if ($member) {
                             <td><?= htmlspecialchars($a['assigned_at']) ?></td>
                             <td><?= htmlspecialchars($a['assigned_by_username'] ?? '—') ?></td>
                             <td>
-                                <a href="team-member-view.php?user_id=<?= (int) $member['user_id'] ?>&action=revoke&assignment_id=<?= (int) $a['user_profile_id'] ?>"
+                                <?php if ($a['project_id'] === null): ?>
+
+                                    <em>—</em>
+
+                                <?php elseif (empty($projectSystems)): ?>
+
+                                    <em>No systems on project</em>
+
+                                <?php elseif ($action === 'edit_systems' && (int) ($_GET['assignment_id'] ?? 0) === $assignmentId): ?>
+
+                                    <form method="POST" action="team-member-view.php?user_id=<?= (int) $member['user_id'] ?>&action=edit_systems">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+                                        <input type="hidden" name="user_profile_id" value="<?= $assignmentId ?>">
+
+                                        <?php foreach ($projectSystems as $sys): ?>
+                                            <label>
+                                                <input type="checkbox"
+                                                       name="system_ids[]"
+                                                       value="<?= (int) $sys['system_id'] ?>"
+                                                       <?= in_array((int) $sys['system_id'], $assignedSystemIds, true) ? 'checked' : '' ?>>
+                                                <?= htmlspecialchars($sys['system_label']) ?>
+                                            </label><br>
+                                        <?php endforeach; ?>
+
+                                        <button type="submit">Save Systems</button>
+                                        <a href="team-member-view.php?user_id=<?= (int) $member['user_id'] ?>">Cancel</a>
+                                    </form>
+
+                                <?php else: ?>
+
+                                    <?php if (empty($assignedSystemIds)): ?>
+                                        <em>None</em>
+                                    <?php else: ?>
+                                        <?php
+                                        $labels = [];
+                                        foreach ($projectSystems as $sys) {
+                                            if (in_array((int) $sys['system_id'], $assignedSystemIds, true)) {
+                                                $labels[] = htmlspecialchars($sys['system_label']);
+                                            }
+                                        }
+                                        echo implode(', ', $labels);
+                                        ?>
+                                    <?php endif; ?>
+                                    <br>
+                                    <a href="team-member-view.php?user_id=<?= (int) $member['user_id'] ?>&action=edit_systems&assignment_id=<?= $assignmentId ?>">
+                                        Edit Systems
+                                    </a>
+
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <a href="team-member-view.php?user_id=<?= (int) $member['user_id'] ?>&action=revoke&assignment_id=<?= $assignmentId ?>"
                                    onclick="return confirm('Revoke this assignment?');">
                                     Revoke
                                 </a>

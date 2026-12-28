@@ -1,6 +1,4 @@
 <?php
-ini_set('display_errors', '1');
-error_reporting(E_ALL);
 
 require '../config/config.php';
 
@@ -98,6 +96,14 @@ if (isset($_SESSION['user_id'])) {
     ");
     $stmt->execute([$_SESSION['user_id']]);
     $myProjects = $stmt->fetchAll();
+}
+
+$systemsByProject = [];
+
+foreach ($myProjects as $p) {
+    if (!empty($p['project_id'])) {
+        $systemsByProject[(int) $p['project_id']] = getProjectIssueCountsBySystem($pdo, (int) $p['project_id']);
+    }
 }
 
 ?>
@@ -229,6 +235,7 @@ if (isset($_SESSION['user_id'])) {
                         <th>Description</th>
                         <th>Status</th>
                         <th>Role</th>
+                        <th>Systems / Issues</th>
                         <th>Assigned At</th>
                     </tr>
                 </thead>
@@ -242,6 +249,22 @@ if (isset($_SESSION['user_id'])) {
                                 <code><?= htmlspecialchars($p['profile_key']) ?></code>
                                 &mdash;
                                 <?= htmlspecialchars($p['profile_label']) ?>
+                            </td>
+                            <td>
+                                <?php
+                                $pid = (int) $p['project_id'];
+                                $sysList = $systemsByProject[$pid] ?? [];
+                                ?>
+                                <?php if (empty($sysList)): ?>
+                                    —
+                                <?php else: ?>
+                                    <?php foreach ($sysList as $sys): ?>
+                                        <div>
+                                            <?= htmlspecialchars($sys['system_label']) ?>
+                                            (<?= (int) $sys['issue_count'] ?>)
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
                             </td>
                             <td><?= htmlspecialchars($p['assigned_at']) ?></td>
                         </tr>
@@ -261,13 +284,10 @@ if (isset($_SESSION['user_id'])) {
 </body>
 
 <?php if (isset($_SESSION['alert'])): ?>
-
     <script>
         alert(<?= json_encode($_SESSION['alert']) ?>);
     </script>
-
     <?php unset($_SESSION['alert']); ?>
-
 <?php endif; ?>
 
 </html>

@@ -1,9 +1,6 @@
 <?php
 
-ini_set('display_errors', '1');
-error_reporting(E_ALL);
-
-require '../../../../config/config.php';
+require '../../config/config.php';
 
 requireRole('manager');
 
@@ -175,7 +172,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 
-    <form method="POST" action="../../../../auth/signout.php">
+    <form method="POST" action="../../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -183,7 +180,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <h1>Projects</h1>
 
     <nav>
-        <a href="../index.php">My Team</a> |
+        <a href="index.php">Manager Panel</a>
     </nav>
 
     <hr>
@@ -332,16 +329,24 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         <th>Description</th>
                         <th>Status</th>
                         <th>Members</th>
+                        <th>Systems</th>
                         <th>Created</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($projects as $p): ?>
                         <tr>
-                            <td><?= htmlspecialchars($p['project_name']) ?></td>
+                            <td>
+                                <a href="project-view.php?project_id=<?= (int) $p['project_id'] ?>">
+                                    <?= htmlspecialchars($p['project_name']) ?>
+                                </a>
+                            </td>
                             <td><?= htmlspecialchars($p['project_description'] ?? '—') ?></td>
                             <td><?= htmlspecialchars($p['project_status']) ?></td>
                             <td><?= (int) $p['member_count'] ?></td>
+                            <td>
+                                <a href="systems.php?project_id=<?= (int) $p['project_id'] ?>">Manage Systems</a>
+                            </td>
                             <td><?= htmlspecialchars($p['project_created_at']) ?></td>
                         </tr>
                     <?php endforeach; ?>

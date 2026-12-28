@@ -1,6 +1,6 @@
 <?php
 
-require '../../../../config/config.php';
+require '../../config/config.php';
 
 requireRole('manager');
 
@@ -132,7 +132,7 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 
-    <form method="POST" action="../../../../auth/signout.php">
+    <form method="POST" action="../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -140,7 +140,7 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <h1>Organization</h1>
 
     <nav>
-        <a href="../index.php">My Team</a> |
+        <a href="team.php">My Team</a> |
 
     </nav>
 
