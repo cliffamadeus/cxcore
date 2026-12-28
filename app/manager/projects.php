@@ -131,8 +131,6 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $newProjectId = (int) $pdo->lastInsertId();
 
-                    seedDefaultProjectSystems($pdo, $newProjectId);
-
                     $stmt = $pdo->prepare("
                         INSERT INTO user_profiles (user_id, profile_id, project_id, assigned_by, assignment_status)
                         VALUES (?, ?, ?, ?, 'active')
@@ -146,7 +144,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     logActivity($pdo, $_SESSION['user_id'], $_SESSION['user_email'] ?? null, 'create-project', 'success');
 
-                    $_SESSION['alert'] = 'Project created with ' . count($members) . ' member(s) and default systems.';
+                    $_SESSION['alert'] = 'Project created with ' . count($members) . ' member(s).';
 
                 } catch (Exception $e) {
 
@@ -174,7 +172,7 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 
-    <form method="POST" action="../../auth/signout.php">
+    <form method="POST" action="../../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -338,7 +336,11 @@ if ($action === 'create' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 <tbody>
                     <?php foreach ($projects as $p): ?>
                         <tr>
-                            <td><?= htmlspecialchars($p['project_name']) ?></td>
+                            <td>
+                                <a href="project-view.php?project_id=<?= (int) $p['project_id'] ?>">
+                                    <?= htmlspecialchars($p['project_name']) ?>
+                                </a>
+                            </td>
                             <td><?= htmlspecialchars($p['project_description'] ?? '—') ?></td>
                             <td><?= htmlspecialchars($p['project_status']) ?></td>
                             <td><?= (int) $p['member_count'] ?></td>
