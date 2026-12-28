@@ -38,13 +38,7 @@ if ($action === 'request_reset' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ");
             $stmt->execute([$userId]);
 
-            logActivity(
-                $pdo,
-                $userId,
-                $_SESSION['user_email'] ?? null,
-                'request-password-reset',
-                'success'
-            );
+            logActivity($pdo, $userId, $_SESSION['user_email'] ?? null, 'request-password-reset', 'success');
 
             $_SESSION['alert'] =
                 'Your password reset request has been submitted. '
@@ -56,9 +50,105 @@ if ($action === 'request_reset' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-$myResetRequests = [];
+if ($action === 'raise_issue' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
+    $userId    = (int) ($_SESSION['user_id'] ?? 0);
+    $projectId = (int) ($_POST['project_id'] ?? 0);
+    $title     = trim($_POST['issue_title'] ?? '');
+    $desc      = trim($_POST['issue_description'] ?? '');
+    $priority  = $_POST['issue_priority'] ?? 'medium';
+    $systemIds = array_map('intval', $_POST['system_ids'] ?? []);
+    $systemIds = array_values(array_unique(array_filter($systemIds)));
+
+    if (!in_array($priority, ['low', 'medium', 'high', 'critical'], true)) {
+        $priority = 'medium';
+    }
+
+    // Verify the contractor is actively assigned to this project
+    $stmt = $pdo->prepare("
+        SELECT 1 FROM user_profiles
+        WHERE user_id = ?
+          AND project_id = ?
+          AND assignment_status = 'active'
+        LIMIT 1
+    ");
+    $stmt->execute([$userId, $projectId]);
+
+    $isAssigned = (bool) $stmt->fetch();
+
+    if (!$isAssigned) {
+
+        $_SESSION['alert'] = 'You are not assigned to that project.';
+
+    } elseif ($title === '') {
+
+        $_SESSION['alert'] = 'Issue title is required.';
+
+    } else {
+
+        $validSystemIds = [];
+        if (!empty($systemIds)) {
+            $placeholders = implode(',', array_fill(0, count($systemIds), '?'));
+            $stmt = $pdo->prepare("
+                SELECT system_id FROM project_systems
+                WHERE project_id = ? AND system_id IN ($placeholders)
+            ");
+            $stmt->execute(array_merge([$projectId], $systemIds));
+            $validSystemIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+        }
+
+        try {
+
+            $pdo->beginTransaction();
+
+            $stmt = $pdo->prepare("
+                INSERT INTO issues (
+                    project_id,
+                    issue_title,
+                    issue_description,
+                    issue_priority,
+                    raised_by
+                )
+                VALUES (?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([$projectId, $title, $desc ?: null, $priority, $userId]);
+
+            $newIssueId = (int) $pdo->lastInsertId();
+
+            if (!empty($validSystemIds)) {
+                $stmt = $pdo->prepare("
+                    INSERT IGNORE INTO issue_systems (issue_id, system_id)
+                    VALUES (?, ?)
+                ");
+                foreach ($validSystemIds as $sid) {
+                    $stmt->execute([$newIssueId, $sid]);
+                }
+            }
+
+            $pdo->commit();
+
+            logActivity($pdo, $userId, $_SESSION['user_email'] ?? null, 'create-issue', 'success');
+
+            $_SESSION['alert'] = 'Issue raised.';
+
+        } catch (Exception $e) {
+
+            $pdo->rollBack();
+
+            logActivity($pdo, $userId, $_SESSION['user_email'] ?? null, 'create-issue', 'failed');
+
+            $_SESSION['alert'] = 'Could not raise issue.';
+        }
+    }
+
+    header("Location: index.php");
+    exit;
+}
+
+$myResetRequests = [];
 $myProjects = [];
+$systemsByProject = [];
+$issuesByProject = [];
 
 if (isset($_SESSION['user_id'])) {
 
@@ -96,13 +186,46 @@ if (isset($_SESSION['user_id'])) {
     ");
     $stmt->execute([$_SESSION['user_id']]);
     $myProjects = $stmt->fetchAll();
-}
 
-$systemsByProject = [];
+    $seenProjects = [];
 
-foreach ($myProjects as $p) {
-    if (!empty($p['project_id'])) {
-        $systemsByProject[(int) $p['project_id']] = getProjectIssueCountsBySystem($pdo, (int) $p['project_id']);
+    foreach ($myProjects as $p) {
+
+        $pid = (int) $p['project_id'];
+        if ($pid <= 0 || isset($seenProjects[$pid])) {
+            continue;
+        }
+        $seenProjects[$pid] = true;
+
+        $stmt = $pdo->prepare("
+            SELECT system_id, system_key, system_label
+            FROM project_systems
+            WHERE project_id = ? AND system_is_active = 1
+            ORDER BY system_label ASC
+        ");
+        $stmt->execute([$pid]);
+        $systemsByProject[$pid] = $stmt->fetchAll();
+
+        $stmt = $pdo->prepare("
+            SELECT
+                issues.issue_id,
+                issues.issue_title,
+                issues.issue_status,
+                issues.issue_priority,
+                issues.issue_created_at,
+                GROUP_CONCAT(DISTINCT project_systems.system_label ORDER BY project_systems.system_label SEPARATOR ', ') AS system_labels
+            FROM issues
+            LEFT JOIN issue_systems
+                ON issue_systems.issue_id = issues.issue_id
+            LEFT JOIN project_systems
+                ON project_systems.system_id = issue_systems.system_id
+            WHERE issues.project_id = ?
+            GROUP BY issues.issue_id
+            ORDER BY issues.issue_created_at DESC
+            LIMIT 20
+        ");
+        $stmt->execute([$pid]);
+        $issuesByProject[$pid] = $stmt->fetchAll();
     }
 }
 
@@ -164,7 +287,6 @@ foreach ($myProjects as $p) {
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
 
                 <button type="submit">Request Password Reset</button>
-
                 <a href="index.php">Cancel</a>
             </form>
 
@@ -228,49 +350,128 @@ foreach ($myProjects as $p) {
 
         <?php else: ?>
 
-            <table border="1" cellpadding="8">
-                <thead>
-                    <tr>
-                        <th>Project</th>
-                        <th>Description</th>
-                        <th>Status</th>
-                        <th>Role</th>
-                        <th>Systems / Issues</th>
-                        <th>Assigned At</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($myProjects as $p): ?>
-                        <tr>
-                            <td><?= htmlspecialchars($p['project_name']) ?></td>
-                            <td><?= htmlspecialchars($p['project_description'] ?? '—') ?></td>
-                            <td><?= htmlspecialchars($p['project_status']) ?></td>
-                            <td>
-                                <code><?= htmlspecialchars($p['profile_key']) ?></code>
-                                &mdash;
-                                <?= htmlspecialchars($p['profile_label']) ?>
-                            </td>
-                            <td>
-                                <?php
-                                $pid = (int) $p['project_id'];
-                                $sysList = $systemsByProject[$pid] ?? [];
-                                ?>
-                                <?php if (empty($sysList)): ?>
-                                    —
-                                <?php else: ?>
-                                    <?php foreach ($sysList as $sys): ?>
-                                        <div>
-                                            <?= htmlspecialchars($sys['system_label']) ?>
-                                            (<?= (int) $sys['issue_count'] ?>)
-                                        </div>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </td>
-                            <td><?= htmlspecialchars($p['assigned_at']) ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
+            <?php
+            $rendered = [];
+            foreach ($myProjects as $p):
+
+                $pid = (int) $p['project_id'];
+                if (isset($rendered[$pid])) {
+                    continue;
+                }
+                $rendered[$pid] = true;
+
+                $sysList = $systemsByProject[$pid] ?? [];
+                $projIssues = $issuesByProject[$pid] ?? [];
+            ?>
+
+                <h4><?= htmlspecialchars($p['project_name']) ?></h4>
+
+                <p>
+                    <?= htmlspecialchars($p['project_description'] ?? '—') ?>
+                    &mdash;
+                    <strong><?= htmlspecialchars($p['project_status']) ?></strong>
+                </p>
+
+                <p>
+                    Your Role:
+                    <code><?= htmlspecialchars($p['profile_key']) ?></code>
+                    &mdash;
+                    <?= htmlspecialchars($p['profile_label']) ?>
+                    (assigned <?= htmlspecialchars($p['assigned_at']) ?>)
+                </p>
+
+                <p>
+                    Systems:
+                    <?php if (empty($sysList)): ?>
+                        <em>None</em>
+                    <?php else: ?>
+                        <?php foreach ($sysList as $s): ?>
+                            <?= htmlspecialchars($s['system_label']) ?>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </p>
+
+                <details>
+                    <summary>Raise an Issue</summary>
+
+                    <form method="POST" action="index.php?action=raise_issue">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
+                        <input type="hidden" name="project_id" value="<?= $pid ?>">
+
+                        <p>
+                            <label>Title</label><br>
+                            <input type="text" name="issue_title" required>
+                        </p>
+
+                        <p>
+                            <label>Description</label><br>
+                            <textarea name="issue_description" rows="3"></textarea>
+                        </p>
+
+                        <p>
+                            <label>Priority</label><br>
+                            <select name="issue_priority">
+                                <option value="low">Low</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="high">High</option>
+                                <option value="critical">Critical</option>
+                            </select>
+                        </p>
+
+                        <p>
+                            <label>Systems</label><br>
+                            <?php if (empty($sysList)): ?>
+                                <em>No active systems on this project.</em>
+                            <?php else: ?>
+                                <?php foreach ($sysList as $s): ?>
+                                    <label>
+                                        <input type="checkbox" name="system_ids[]" value="<?= (int) $s['system_id'] ?>">
+                                        <?= htmlspecialchars($s['system_label']) ?>
+                                    </label><br>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </p>
+
+                        <button type="submit">Submit Issue</button>
+                    </form>
+                </details>
+
+                <h5>Recent Issues</h5>
+
+                <?php if (empty($projIssues)): ?>
+
+                    <p>No issues reported for this project yet.</p>
+
+                <?php else: ?>
+
+                    <table border="1" cellpadding="8">
+                        <thead>
+                            <tr>
+                                <th>Title</th>
+                                <th>Systems</th>
+                                <th>Priority</th>
+                                <th>Status</th>
+                                <th>Created</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($projIssues as $i): ?>
+                                <tr>
+                                    <td><?= htmlspecialchars($i['issue_title']) ?></td>
+                                    <td><?= htmlspecialchars($i['system_labels'] ?? '—') ?></td>
+                                    <td><?= htmlspecialchars($i['issue_priority']) ?></td>
+                                    <td><?= htmlspecialchars($i['issue_status']) ?></td>
+                                    <td><?= htmlspecialchars($i['issue_created_at']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+
+                <?php endif; ?>
+
+                <hr>
+
+            <?php endforeach; ?>
 
         <?php endif; ?>
 
