@@ -22,7 +22,7 @@ requireRole('manager');
     <h1>Manager Panel</h1>
 
     <nav>
-        <a href="projects">Projects</a>              |
+        <a href="team/projects">Projects</a>              |
         <a href="team">My Team</a>
     </nav>
 
