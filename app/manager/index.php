@@ -22,8 +22,8 @@ requireRole('manager');
     <h1>Manager Panel</h1>
 
     <nav>
-        <a href="team/projects">Projects</a>              |
-        <a href="team">My Team</a>
+        <a href="projects.php">Projects</a>              |
+        <a href="team.php">My Team</a>
     </nav>
 
 </body>

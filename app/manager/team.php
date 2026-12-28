@@ -1,6 +1,6 @@
 <?php
 
-require '../../../config/config.php';
+require '../../config/config.php';
 
 requireRole('manager');
 
@@ -164,7 +164,7 @@ if ($action === 'invite' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 
-    <form method="POST" action="../../../auth/signout.php">
+    <form method="POST" action="../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -173,8 +173,8 @@ if ($action === 'invite' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <nav>
         <a href="index.php">Manager Panel</a> |
-        <a href="./projects/">Projects</a> |
-        <a href="./organizations/">Organization</a> |
+        <a href="projects.php">Projects</a> |
+        <a href="organizations.php">Organization</a> |
     <hr>
 
     <p>

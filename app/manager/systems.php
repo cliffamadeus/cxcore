@@ -1,5 +1,5 @@
 <?php
-require '../../../../config/config.php';
+require '../../config/config.php';
 
 requireRole('manager');
 
@@ -87,7 +87,7 @@ $systems = getProjectSystems($pdo, $projectId, false);
 </head>
 <body>
 
-    <form method="POST" action="../../../auth/signout.php">
+    <form method="POST" action="../../auth/signout.php">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(generateCsrfToken()) ?>">
         <button type="submit">Sign Out</button>
     </form>
@@ -95,9 +95,7 @@ $systems = getProjectSystems($pdo, $projectId, false);
     <h1>Project Systems: <?= htmlspecialchars($project['project_name']) ?></h1>
 
     <nav>
-        <a href="index.php">Manager Panel</a> |
         <a href="projects.php">Projects</a> |
-        <a href="systems.php?project_id=<?= (int) $projectId ?>">Systems</a>
     </nav>
 
     <hr>
