@@ -140,7 +140,7 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     <h1>Organization</h1>
 
     <nav>
-        <a href="../index.php">My Team</a> |
+        <a href="team.php">My Team</a> |
 
     </nav>
 
